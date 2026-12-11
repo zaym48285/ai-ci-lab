@@ -8,13 +8,20 @@ df = pd.DataFrame({
     "lines_changed": rng.integers(5, 1500, n),
     "deps_updated": rng.integers(0, 8, n),
 })
+# Task 2 features:
+# test_duration_trend: % change of test-suite time vs recent builds (slower tests = riskier)
+# author_recent_commits: author's commits in the last 30 days (busy, familiar authors fail less)
+df["test_duration_trend"] = rng.normal(5, 12, n).clip(-20, 50).round(1)
+df["author_recent_commits"] = rng.integers(0, 60, n)
 
-# 1. Failure score: grows with every feature, negative intercept, a little noise
+# 1. Failure score: grows with the change size, test slowdown and few recent commits
 score = (
     0.04 * df["files_changed"]
     + 0.0015 * df["lines_changed"]
     + 0.25 * df["deps_updated"]
-    - 3.2
+    + 0.06 * df["test_duration_trend"]
+    - 0.04 * df["author_recent_commits"]
+    - 2.4
     + rng.normal(0, 0.3, n)
 )
 

@@ -1,21 +1,25 @@
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 import joblib
 import pandas as pd
 
-FEATURES = ["files_changed", "lines_changed", "deps_updated"]
+FEATURES = ["files_changed", "lines_changed", "deps_updated",
+            "test_duration_trend", "author_recent_commits"]
+
+
+def git(*args):
+    return subprocess.run(["git", *args], capture_output=True, text=True, check=True).stdout
 
 
 def diff_features(base):
-    """Count files, lines and dependency changes between base and HEAD."""
-    out = subprocess.run(
-        ["git", "diff", "--numstat", f"{base}...HEAD"],
-        capture_output=True, text=True, check=True,
-    ).stdout
+    """Count files, lines and dependency changes between base and HEAD,
+    plus the net lines added under tests/ (used for test_duration_trend)."""
     feats = {"files_changed": 0, "lines_changed": 0, "deps_updated": 0}
-    for line in out.splitlines():
+    test_net = 0
+    for line in git("diff", "--numstat", f"{base}...HEAD").splitlines():
         added, deleted, path = line.split("\t", 2)
         feats["files_changed"] += 1
         if added == "-":  # binary file: no line counts
@@ -23,6 +27,24 @@ def diff_features(base):
         feats["lines_changed"] += int(added) + int(deleted)
         if path == "requirements.txt":
             feats["deps_updated"] += int(added)
+        if path.startswith("tests/"):
+            test_net += int(added) - int(deleted)
+
+    # test_duration_trend: we cannot time old builds here, so we use the growth of
+    # test code as a stand-in: net test lines added as a % of the test code on base.
+    head_lines = sum(len(p.read_text(encoding="utf-8").splitlines())
+                     for p in Path("tests").glob("*.py"))
+    base_lines = max(head_lines - test_net, 1)
+    trend = 100 * test_net / base_lines
+    feats["test_duration_trend"] = round(min(max(trend, -20), 50), 1)  # training range
+
+    # author_recent_commits: commits in the last 30 days by the author of the
+    # newest non-merge commit on this branch (falls back to HEAD's author).
+    email = (git("log", "-1", "--no-merges", "--format=%ae", f"{base}..HEAD").strip()
+             or git("log", "-1", "--format=%ae", "HEAD").strip())
+    recent = git("log", "--no-merges", "--since=30 days ago", f"--author={email}",
+                 "--format=%h", "HEAD")
+    feats["author_recent_commits"] = len(recent.split())
     return feats
 
 
@@ -41,8 +63,14 @@ elif prob < 0.60:
 else:
     level = "HIGH"
 
-# 3. Top 2 reasons: coefficient * feature value, largest first
-contrib = model.coef_[0] * X.iloc[0].values
+# 3. Top 2 reasons, largest first
+if hasattr(model, "coef_"):
+    # Logistic regression: coefficient * feature value
+    contrib = model.coef_[0] * X.iloc[0].values
+else:
+    # Random forest: importance * value relative to a typical build in the history
+    typical = pd.read_csv("ml/build_history.csv")[FEATURES].mean().replace(0, 1)
+    contrib = model.feature_importances_ * (X.iloc[0] / typical).values
 reasons = sorted(zip(FEATURES, contrib), key=lambda r: r[1], reverse=True)[:2]
 
 print(f"Build risk: {level} ({prob:.2f})")

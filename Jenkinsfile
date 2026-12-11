@@ -28,21 +28,35 @@ pipeline {
         echo "Risk level: ${env.RISK}"
       }
     }
-    stage('Test') {
-      steps {
-        // LOW risk: core tests only; otherwise the full suite
-        sh '''
-          . .venv/bin/activate
-          flake8 app tests --max-line-length 100
-          if [ "$RISK" = "LOW" ]; then
-            python -m pytest tests -m core -v
-          else
-            python -m pytest tests -v
-          fi
-        '''
+    stage('Checks') {
+      // Lint and tests run at the same time
+      parallel {
+        stage('Lint') {
+          steps {
+            sh '''
+              . .venv/bin/activate
+              flake8 app tests --max-line-length 100
+            '''
+          }
+        }
+        stage('Tests') {
+          steps {
+            // LOW risk: core tests only; otherwise the full suite
+            sh '''
+              . .venv/bin/activate
+              if [ "$RISK" = "LOW" ]; then
+                python -m pytest tests -m core -v
+              else
+                python -m pytest tests -v
+              fi
+            '''
+          }
+        }
       }
     }
     stage('Performance Gate') {
+      // Only for pull requests (CHANGE_ID is set)
+      when { changeRequest() }
       steps {
         // Baseline from main's app/, then restore ours and measure it
         sh '''
@@ -58,7 +72,19 @@ pipeline {
   }
   post {
     always {
-      archiveArtifacts artifacts: 'risk_comment.md, quarantine.txt', allowEmptyArchive: true
+      archiveArtifacts artifacts: 'quarantine.txt, risk_comment.md', allowEmptyArchive: true
+    }
+    failure {
+      // Print the risk report and the quarantine list to the console
+      script {
+        ['risk_comment.md', 'quarantine.txt'].each { f ->
+          if (fileExists(f)) {
+            echo "----- ${f} -----\n" + readFile(f)
+          } else {
+            echo "----- ${f}: not created -----"
+          }
+        }
+      }
     }
   }
 }
