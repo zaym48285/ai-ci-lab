@@ -53,6 +53,8 @@ lines = [
     "Same data (ml/build_history.csv, seed 42) and same 75/25 stratified split.",
     "Before = 3 features (files, lines, deps); after = + test_duration_trend, "
     "author_recent_commits.",
+    "Note: the \"before\" rows are retrained on this new history (same seed and split), so they "
+    "differ from the Part 2 numbers (logreg 0.60/0.49/0.25, forest 0.56/0.48/0.28).",
     "",
     "| Features | Model | Precision | Recall | False alarm rate | F1 |",
     "|---|---|---|---|---|---|",
