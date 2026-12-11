@@ -1,3 +1,4 @@
+import gc
 import json
 import sys
 import time
@@ -6,6 +7,12 @@ from app.orders import parse_orders
 
 SAMPLE = [f"{i},item{i},{i % 5 + 1},{i * 0.5 + 1}" for i in range(5000)]
 RUNS = 200
+
+# Warm-up: a few untimed calls so caches are hot, then clean up garbage first.
+# This only cuts noise; the 200 timed runs below are unchanged.
+for _ in range(10):
+    parse_orders(SAMPLE)
+gc.collect()
 
 # 1. Time parse_orders(SAMPLE) 200 times, in milliseconds
 times = []
