@@ -57,6 +57,14 @@ pipeline {
     stage('Performance Gate') {
       // Only for pull requests (CHANGE_ID is set)
       when { changeRequest() }
+      // Jenkins-only limits: this local Docker container times ~2 ms runs very noisily
+      // (up to +54% p95 / +52% p99 on unchanged code), so timing limits are wider here.
+      // Memory is deterministic and keeps the normal 15%. GitHub Actions keeps 10/20/15%.
+      environment {
+        P95_MAX_REGRESSION = '0.50'
+        P99_MAX_REGRESSION = '1.00'
+        MEM_MAX_REGRESSION = '0.15'
+      }
       steps {
         // Baseline from main's app/, then restore ours and measure it
         sh '''
